@@ -61,9 +61,6 @@ dotnet run --project src/MacroStack.Cli -- <command> [options]
 | `-h`, `--help` | Display the command list (when used at root) or options/defaults for a specific command. |
 | `--version` | Print the `MacroStack.Cli` version and exit. |
 
-> [!IMPORTANT]
-> **`--ct <CancellationToken>` in `--help` output:** `Cocona.Lite` lists `--ct <CancellationToken>` in `--help` for every command. On `liveview`, `jog`, `capture`, `merge`, and `run`, it defaults to `default` and should be omitted. In the current build, `detect` and `info` declare `CancellationToken ct` without `= default`, so running `detect` or `info` directly currently triggers `Error: Option '--ct' is required` (see [Troubleshooting](#troubleshooting--known-behavior) for the `gphoto2` CLI workaround).
-
 ---
 
 ## Command Reference
@@ -82,8 +79,6 @@ Enumerates all cameras currently visible over USB via `libgphoto2` (`gp_camera_a
 |---|---|---|---|---|---|
 | `--help` | `-h` | Flag | `false` | Flag (no value) | Show command help and exit. |
 
-*(See the note under [Global Options](#invocation--global-options) regarding `--ct` on `detect` in the current build.)*
-
 ---
 
 ### `info`
@@ -101,8 +96,6 @@ Connects to a Canon EOS camera and prints a status snapshot: `Model`, `Port`, `B
 |---|---|---|---|---|---|
 | `--port` | `-p` | `String` | `null` (first detected camera) | Exact `libgphoto2` port string (e.g., `usb:001,004`), case-insensitive; or omit to use the first detected camera. | Target a specific USB camera when more than one camera is connected. |
 | `--help` | `-h` | Flag | `false` | Flag (no value) | Show command help and exit. |
-
-*(See the note under [Global Options](#invocation--global-options) regarding `--ct` on `info` in the current build.)*
 
 ---
 
@@ -310,17 +303,17 @@ chmod +x MacroStack.Cli macrostack.sh
 
 ### Step 4: Verify USB Connection & Grab a Framing Preview
 
-Verify the OS sees the Canon camera over USB:
+Verify the CLI detects the Canon camera and inspect its status (`capturetarget`, image format, Live View, and manual focus choices):
 
 ```bash
-gphoto2 --auto-detect
+./macrostack.sh detect
+./macrostack.sh info
 ```
 
 Expected output:
 ```text
-Model                          Port
-----------------------------------------------------------
-Canon EOS 7D Mark II           usb:001,004
+Detected 1 camera(s):
+  - Canon EOS 7D Mark II (usb:001,004)
 ```
 
 Capture a Live View preview JPEG to verify framing and lighting without firing the shutter:
@@ -412,7 +405,6 @@ Resulting files in `./stacks/beetle_01/`:
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `Error: Option '--ct' is required` on `detect` or `info` | `Program.cs` declares `CancellationToken ct` without `= default` on `detect` and `info` (Cocona 2.2 treats it as required). | Use `gphoto2 --auto-detect` to check camera detection/port and `gphoto2 --summary` for camera info, or pass `-p <port>` directly to `liveview`/`jog`/`capture`/`run`. |
 | `No cameras detected` / USB claim error | `gvfs-gphoto2-volume-monitor` claimed the camera, or wrong Pi Zero USB port (`PWR` vs `USB` OTG). | Re-run `sudo bash scripts/setup-pi-zero-2w.sh`, unplug/replug USB into the data OTG port, and check `gphoto2 --auto-detect`. |
 | `jog` / `capture` connects, but focus does not move | Lens physical switch is set to `MF`. | Flip the lens switch to **`AF`**. Canon `manualfocusdrive` requires AF mode on the lens barrel. |
 | `Frame N did not produce a JPEG file` | Camera is set to RAW-only and `--auto-format=false` was passed (or widget couldn't auto-switch). | Set camera image quality to **RAW + Large Fine JPEG** in the camera menu and keep `--auto-format=true`. |

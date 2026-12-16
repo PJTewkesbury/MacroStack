@@ -6,9 +6,9 @@ using MacroStack.Imaging.Stacking;
 var builder = CoconaLiteApp.CreateBuilder();
 var app = builder.Build();
 
-app.AddCommand("detect", async (CancellationToken ct) =>
+app.AddCommand("detect", async (CoconaAppContext ctx) =>
 {
-    var cameras = await LibGPhoto2CameraSession.DetectCamerasAsync(ct);
+    var cameras = await LibGPhoto2CameraSession.DetectCamerasAsync(ctx.CancellationToken);
     if (cameras.Count == 0)
     {
         Console.WriteLine("No cameras detected. Check USB cable, camera power, and ensure gvfs-gphoto2 is disabled.");
@@ -24,12 +24,12 @@ app.AddCommand("detect", async (CancellationToken ct) =>
 
 app.AddCommand("info", async (
     [Option('p', Description = "Optional libgphoto2 port (e.g. usb:001,004)")] string? port,
-    CancellationToken ct) =>
+    CoconaAppContext ctx) =>
 {
     await using var session = new LibGPhoto2CameraSession();
-    await session.ConnectAsync(port, ct);
+    await session.ConnectAsync(port, ctx.CancellationToken);
     var canon = new CanonCameraAdapter(session);
-    var status = await canon.GetStatusAsync(ct);
+    var status = await canon.GetStatusAsync(ctx.CancellationToken);
 
     Console.WriteLine($"Model:            {status.Model}");
     Console.WriteLine($"Port:             {status.Port}");
@@ -41,49 +41,50 @@ app.AddCommand("info", async (
 });
 
 app.AddCommand("liveview", async (
+    CoconaAppContext ctx,
     [Option('o', Description = "Output JPEG path for Live View preview")] string output = "liveview.jpg",
-    [Option('p', Description = "Optional libgphoto2 port")] string? port = null,
-    CancellationToken ct = default) =>
+    [Option('p', Description = "Optional libgphoto2 port")] string? port = null) =>
 {
     await using var session = new LibGPhoto2CameraSession();
-    await session.ConnectAsync(port, ct);
+    await session.ConnectAsync(port, ctx.CancellationToken);
     var canon = new CanonCameraAdapter(session);
-    await canon.EnableLiveViewAsync(ct);
+    await canon.EnableLiveViewAsync(ctx.CancellationToken);
 
-    byte[] jpg = await session.CaptureLiveViewPreviewAsync(ct);
-    await File.WriteAllBytesAsync(output, jpg, ct);
+    byte[] jpg = await session.CaptureLiveViewPreviewAsync(ctx.CancellationToken);
+    await File.WriteAllBytesAsync(output, jpg, ctx.CancellationToken);
     Console.WriteLine($"Saved Live View frame ({jpg.Length} bytes) to {output}");
 });
 
 app.AddCommand("jog", async (
+    CoconaAppContext ctx,
     [Option('d', Description = "Focus direction: near or far")] string direction = "far",
     [Option('s', Description = "Step size: 1 (small), 2 (medium), 3 (large)")] int size = 1,
     [Option('c', Description = "Number of focus pulses")] int count = 1,
     [Option('p', Description = "Optional libgphoto2 port")] string? port = null,
-    [Option(Description = "Optional JPEG path to save a Live View preview after jogging")] string? preview = null,
-    CancellationToken ct = default) =>
+    [Option(Description = "Optional JPEG path to save a Live View preview after jogging")] string? preview = null) =>
 {
     FocusDirection dir = ParseDirection(direction);
     FocusStepSize stepSize = ParseStepSize(size);
 
     await using var session = new LibGPhoto2CameraSession();
-    await session.ConnectAsync(port, ct);
+    await session.ConnectAsync(port, ctx.CancellationToken);
     var canon = new CanonCameraAdapter(session);
-    await canon.EnableLiveViewAsync(ct);
+    await canon.EnableLiveViewAsync(ctx.CancellationToken);
 
     Console.WriteLine($"Stepping {dir} (size {(int)stepSize}) x {count} on {session.Model}...");
-    await canon.StepFocusAsync(dir, stepSize, count, interPulseDelayMs: 60, ct);
+    await canon.StepFocusAsync(dir, stepSize, count, interPulseDelayMs: 60, ctx.CancellationToken);
 
     if (!string.IsNullOrWhiteSpace(preview))
     {
-        await Task.Delay(150, ct);
-        byte[] jpg = await session.CaptureLiveViewPreviewAsync(ct);
-        await File.WriteAllBytesAsync(preview, jpg, ct);
+        await Task.Delay(150, ctx.CancellationToken);
+        byte[] jpg = await session.CaptureLiveViewPreviewAsync(ctx.CancellationToken);
+        await File.WriteAllBytesAsync(preview, jpg, ctx.CancellationToken);
         Console.WriteLine($"Saved preview to {preview}");
     }
 });
 
 app.AddCommand("capture", async (
+    CoconaAppContext ctx,
     [Option('n', Description = "Total frames to capture")] int frames = 20,
     [Option('d', Description = "Focus direction: near or far")] string direction = "far",
     [Option('s', Description = "Step size: 1 (small), 2 (medium), 3 (large)")] int size = 1,
@@ -92,8 +93,7 @@ app.AddCommand("capture", async (
     [Option('w', Description = "Settle delay (ms) after focus step")] int settleMs = 250,
     [Option('o', Description = "Output directory for downloaded JPEGs and stack.json")] string outDir = "./stacks/latest",
     [Option('p', Description = "Optional libgphoto2 port")] string? port = null,
-    [Option(Description = "Automatically switch RAW-only to RAW+Large Fine JPEG if needed")] bool autoFormat = true,
-    CancellationToken ct = default) =>
+    [Option(Description = "Automatically switch RAW-only to RAW+Large Fine JPEG if needed")] bool autoFormat = true) =>
 {
     var options = new StackCaptureOptions
     {
@@ -109,26 +109,26 @@ app.AddCommand("capture", async (
     };
 
     await using var session = new LibGPhoto2CameraSession();
-    await session.ConnectAsync(port, ct);
+    await session.ConnectAsync(port, ctx.CancellationToken);
 
     var orchestrator = new StackCaptureOrchestrator(session);
     var progress = new Progress<StackCaptureProgress>(p =>
         Console.WriteLine($"[{p.CompletedFrames}/{p.TotalFrames}] {p.Message}"));
 
-    StackManifest manifest = await orchestrator.CaptureStackAsync(options, progress, ct);
+    StackManifest manifest = await orchestrator.CaptureStackAsync(options, progress, ctx.CancellationToken);
     Console.WriteLine($"Capture complete: {manifest.Frames.Count} JPEGs saved in {outDir} (RAW files retained on camera card).");
 });
 
 app.AddCommand("merge", async (
+    CoconaAppContext ctx,
     [Option('i', Description = "Input directory of JPEGs or path to stack.json")] string input,
     [Option('o', Description = "Output stacked JPEG path")] string? output = null,
     [Option(Description = "Disable focus-breathing alignment")] bool noAlign = false,
     [Option(Description = "Disable automatic border cropping")] bool noCrop = false,
     [Option('q', Description = "Output JPEG quality (1-100)")] int quality = 95,
-    [Option(Description = "Working tile size (default 512)")] int tileSize = 512,
-    CancellationToken ct = default) =>
+    [Option(Description = "Working tile size (default 512)")] int tileSize = 512) =>
 {
-    List<string> jpegs = await ResolveInputJpegsAsync(input, ct);
+    List<string> jpegs = await ResolveInputJpegsAsync(input, ctx.CancellationToken);
     string resolvedOut = output ?? Path.Combine(
         File.Exists(input) ? Path.GetDirectoryName(Path.GetFullPath(input))! : Path.GetFullPath(input),
         "stacked.jpg");
@@ -143,11 +143,12 @@ app.AddCommand("merge", async (
     };
 
     var progress = new Progress<string>(msg => Console.WriteLine(msg));
-    FocusStackResult result = await engine.MergeAsync(jpegs, resolvedOut, options, progress, ct);
+    FocusStackResult result = await engine.MergeAsync(jpegs, resolvedOut, options, progress, ctx.CancellationToken);
     Console.WriteLine($"Merged {result.InputFrameCount} frames -> {result.OutputPath} ({result.OutputWidth}x{result.OutputHeight})");
 });
 
 app.AddCommand("run", async (
+    CoconaAppContext ctx,
     [Option('n', Description = "Total frames to capture")] int frames = 20,
     [Option('d', Description = "Focus direction: near or far")] string direction = "far",
     [Option('s', Description = "Step size: 1 (small), 2 (medium), 3 (large)")] int size = 1,
@@ -156,8 +157,7 @@ app.AddCommand("run", async (
     [Option('w', Description = "Settle delay (ms) after focus step")] int settleMs = 250,
     [Option('o', Description = "Output directory for session")] string outDir = "./stacks/latest",
     [Option('p', Description = "Optional libgphoto2 port")] string? port = null,
-    [Option('q', Description = "Output JPEG quality (1-100)")] int quality = 95,
-    CancellationToken ct = default) =>
+    [Option('q', Description = "Output JPEG quality (1-100)")] int quality = 95) =>
 {
     var captureOptions = new StackCaptureOptions
     {
@@ -175,11 +175,11 @@ app.AddCommand("run", async (
     StackManifest manifest;
     await using (var session = new LibGPhoto2CameraSession())
     {
-        await session.ConnectAsync(port, ct);
+        await session.ConnectAsync(port, ctx.CancellationToken);
         var orchestrator = new StackCaptureOrchestrator(session);
         var capProgress = new Progress<StackCaptureProgress>(p =>
             Console.WriteLine($"[Capture {p.CompletedFrames}/{p.TotalFrames}] {p.Message}"));
-        manifest = await orchestrator.CaptureStackAsync(captureOptions, capProgress, ct);
+        manifest = await orchestrator.CaptureStackAsync(captureOptions, capProgress, ctx.CancellationToken);
     }
 
     var jpegs = manifest.Frames
@@ -196,10 +196,10 @@ app.AddCommand("run", async (
         stackedPath,
         new FocusStackOptions { OutputJpegQuality = quality },
         mergeProgress,
-        ct);
+        ctx.CancellationToken);
 
     manifest.MergedOutputPath = result.OutputPath;
-    await StackCaptureOrchestrator.SaveManifestAsync(Path.Combine(outDir, "stack.json"), manifest, ct);
+    await StackCaptureOrchestrator.SaveManifestAsync(Path.Combine(outDir, "stack.json"), manifest, ctx.CancellationToken);
     Console.WriteLine($"Done! Stacked output: {result.OutputPath} ({result.OutputWidth}x{result.OutputHeight})");
 });
 
