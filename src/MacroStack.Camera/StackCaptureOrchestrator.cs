@@ -104,8 +104,10 @@ public sealed class StackCaptureOrchestrator
             {
                 // Canon EOS disables Live View after an eosremoterelease capture, which
                 // silently breaks the next shot's trigger AND the focus-drive between
-                // frames. Re-arm LV before each subsequent frame.
-                await _canon.EnableLiveViewAsync(wakeWithPreview: false, cancellationToken).ConfigureAwait(false);
+                // frames. Re-arm LV before each subsequent frame — the preview capture
+                // is what actually kicks Canon's LV buffer stream back into flowing;
+                // just toggling eosviewfinder=1 is a no-op on bodies like the 7D Mk II.
+                await _canon.EnableLiveViewAsync(wakeWithPreview: true, cancellationToken).ConfigureAwait(false);
 
                 if (options.PulsesPerFrame > 0)
                 {
