@@ -4,13 +4,15 @@ USB-tethered macro focus-stacking controller and low-RAM C# image merger for **C
 
 ## Architecture
 
-- **MacroStack.Camera** — Persistent single-session `libgphoto2` P/Invoke driver (`eosviewfinder` Live View, `manualfocusdrive` stepping, RAW+JPEG capture keeping `.CR2` on the camera CF/SD card and downloading `.JPG` frames to the Pi), plus backlash-safe stack capture orchestration.
+- **MacroStack.Camera** — Persistent single-session `libgphoto2` P/Invoke driver (`eosviewfinder` Live View, `manualfocusdrive` stepping, Canon `eosremoterelease=Press Full`/`Release Full` no-AF shutter release, RAW+JPEG capture keeping `.CR2` on the camera CF/SD card and downloading `.JPG` frames to the Pi), plus backlash-safe stack capture orchestration that re-arms Live View between frames.
 - **MacroStack.Imaging** — Memory-bounded pure C# focus-stacking engine:
   1. Downscaled grayscale proxy generation + disk-backed raw tile cache (`< 120 MB` peak RAM on 30 MP images)
   2. Multi-scale Gaussian pyramid Inverse-Compositional (ECC/Lucas-Kanade) 4-DOF similarity alignment to compensate for macro focus breathing
   3. Tiled Modified Laplacian (SML) focus measure + median depth cleanup + 5-level Laplacian pyramid multi-band blending
-  4. Automatic common-border cropping + EXIF preservation from the middle reference frame
-- **MacroStack.Cli** — Field CLI for Phases 1–4 (`detect`, `info`, `jog`, `liveview`, `capture`, `merge`, `run`). *(Phase 5 will add a lightweight ASP.NET Core Web UI.)*
+  4. Per-tile provenance JSON (which input frame contributed to each section of the merged output) + automatic common-border cropping + EXIF preservation from the middle reference frame
+- **MacroStack.Cli** — Field CLI for Phases 1–4 (`detect`, `info`, `jog`, `liveview`, `capture`, `merge`, `run`). Prints `MacroStack CLI vX.Y.Z.B (<short-sha>)` on every invocation so you always know which build is running. *(Phase 5 will add a lightweight ASP.NET Core Web UI.)*
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for a code-level walkthrough of the driver, orchestrator, stacking engine, and build pipeline.
 
 ## Hardware & Camera Prerequisites
 
@@ -36,6 +38,8 @@ dotnet test
 ./scripts/publish-arm64.ps1
 ```
 
+Every publish bumps the `BUILD` segment of `version.txt`, stamps the current `git HEAD` SHA into the assembly's informational version, runs `dotnet publish` for `linux-arm64` self-contained, and (on success) auto-commits and pushes the version bump. The CLI then prints `MacroStack CLI vX.Y.Z.B (<short-sha>)` at startup so the running build always matches a line in `git log`.
+
 ### 4. CLI Usage (on Pi)
 ```bash
 # Verify USB camera detection
@@ -49,9 +53,15 @@ dotnet test
 
 # Merge an existing folder of JPEGs into a single stacked JPEG
 ./MacroStack.Cli merge --input ./stacks/bug01 --output ./stacks/bug01/stacked.jpg
+
+# Diagnose a capture hang: prints every libgphoto2 event the wait loop sees
+MACROSTACK_TRACE=1 ./MacroStack.Cli capture --frames 25 --direction far --size 1 --steps-per-frame 2 --out-dir ./stacks/bug01
 ```
+
+Every `merge` (and `run`) also writes `<stacked-output>.provenance.json` next to the merged JPEG, recording for each output tile which input frames supplied pixels and in what proportion. Opt out via `FocusStackOptions.WriteProvenance = false`.
 
 ## Documentation
 
+- [Architecture Overview](docs/ARCHITECTURE.md) — Project layout, camera driver internals, focus-stacking pipeline, tile provenance format, and build pipeline. Start here to read or change the code.
 - [CLI User Guide](docs/CLI_USER_GUIDE.md) — Complete reference for all commands, options, defaults, acceptable inputs, and an end-to-end setup, capture, and merge walkthrough.
 - [Phase 5 Web UI Notes](docs/PHASE5_WEBUI.md) — Design and integration notes for the upcoming Web UI.

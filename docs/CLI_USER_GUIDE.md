@@ -23,9 +23,12 @@
 
 ## How the CLI Works
 
-- **Single persistent USB session (`MacroStack.Camera`):** Commands that talk to the camera open one `libgphoto2` USB session, keep Canon Live View (`eosviewfinder`) active so the mirror stays locked up, and drive the lens focus motor with `manualfocusdrive` relative pulses (`Near 1/2/3`, `Far 1/2/3`).
+- **Startup banner:** every invocation prints `MacroStack CLI vX.Y.Z.B (<short-sha>)` before doing anything else. The version is the `MAJOR.MINOR.PATCH.BUILD` from `version.txt` at the time of the publish; the short SHA is the `git HEAD` the build was stamped with. Both are kept in sync by `scripts/publish-arm64.ps1` — see the [Architecture doc](ARCHITECTURE.md#5-build-pipeline-scriptspublish-arm64ps1).
+- **Single persistent USB session (`MacroStack.Camera`):** Commands that talk to the camera open one `libgphoto2` USB session, keep Canon Live View (`eosviewfinder`) active so the mirror stays locked up, and drive the lens focus motor with `manualfocusdrive` relative pulses (`Near 1/2/3`, `Far 1/2/3`). Shutter release goes through Canon's `eosremoterelease=Press Full` + `Release Full` path (no AF), which cooperates with Live View; `gp_camera_trigger_capture` is only a fallback for non-Canon bodies.
+- **Live View is re-woken between frames:** Canon drops Live View after every `eosremoterelease` capture on bodies like the 7D Mk II, which silently breaks the next frame. The orchestrator issues `eosviewfinder=1` + a `gp_camera_capture_preview` before each subsequent frame so `manualfocusdrive` and the next shutter release both work.
 - **RAW stays on card, JPEG goes to Pi:** During `capture` and `run`, `MacroStack.Cli` sets `capturetarget` to the camera's memory card and keeps `.CR2`/`.CR3` RAW files safely on the CF/SD card. Only `.JPG` frames are downloaded to the output directory (`frame_0000.jpg`, `frame_0001.jpg`, ...) alongside an incrementally saved `stack.json` manifest.
-- **Memory-bounded tiled merging (`MacroStack.Imaging`):** `merge` and `run` stream JPEGs through a disk-backed RGB24 tile cache (`< 120 MB` peak RAM on 30 MP frames), align focus breathing via a 3-level Gaussian pyramid ECC 4-DOF similarity aligner, fuse sharpest regions with Sum-Modified-Laplacian (SML) + 5-level Laplacian pyramid blending, auto-crop warped borders, and copy EXIF metadata from the middle reference frame.
+- **Memory-bounded tiled merging (`MacroStack.Imaging`):** `merge` and `run` stream JPEGs through a disk-backed RGB24 tile cache (`< 120 MB` peak RAM on 30 MP frames), align focus breathing via a 3-level Gaussian pyramid ECC 4-DOF similarity aligner, fuse sharpest regions with Sum-Modified-Laplacian (SML) + 5-level Laplacian pyramid blending, auto-crop warped borders, and copy EXIF metadata from the middle reference frame. Each merge also writes a sidecar `<stacked-output>.provenance.json` recording which input frames supplied pixels for each output tile.
+- **`MACROSTACK_TRACE=1`:** setting this environment variable prints every `libgphoto2` event the capture wait loop sees — useful for diagnosing new camera bodies or capture hangs.
 
 ---
 
@@ -191,6 +194,34 @@ Merges a captured stack (or any folder of equal-sized JPEGs) into a single focus
 3. Crops to the largest common valid rectangle across all warped frames (unless `--no-crop` or `--no-align` is passed).
 4. Blends tiles of size `tileSize` (with `64 px` overlap padding on all sides) using Sum-Modified-Laplacian focus maps (`FocusSmoothRadius = 3`), median depth cleanup, `4 px` mask feathering, and a 5-level Laplacian pyramid.
 5. Saves the output JPEG at `--quality` and copies EXIF tags (model, lens, exposure, timestamps) from the middle frame, updating `PixelXDimension`, `PixelYDimension`, `Orientation = Normal`, and `Software`.
+6. Writes `<output>.provenance.json` (unless disabled via `FocusStackOptions.WriteProvenance = false`) listing every input frame and, per output tile, the dominant frame plus per-contributor pixel counts and percentages (counted over the central core of the tile only; padded overlap pixels never reach the output and are excluded).
+
+#### Example `<output>.provenance.json`
+
+```json
+{
+  "outputFile": "stacked.jpg",
+  "width": 5432,
+  "height": 3620,
+  "tileSize": 512,
+  "frames": [
+    { "index": 0, "path": "./stacks/beetle_01/frame_0000.jpg" },
+    { "index": 1, "path": "./stacks/beetle_01/frame_0001.jpg" }
+  ],
+  "tiles": [
+    {
+      "x": 0, "y": 0, "width": 512, "height": 512,
+      "dominantFrameIndex": 2,
+      "contributions": [
+        { "frameIndex": 2, "frameName": "frame_0002.jpg", "pixelCount": 240128, "fractionPercent": 91.605 },
+        { "frameIndex": 3, "frameName": "frame_0003.jpg", "pixelCount": 22016, "fractionPercent": 8.395 }
+      ]
+    }
+  ]
+}
+```
+
+`contributions` is sorted most-to-least, so `contributions[0].frameIndex == dominantFrameIndex`.
 
 ```bash
 # Merge using stack.json (writes ./stacks/weevil_01/stacked.jpg by default)
@@ -392,6 +423,7 @@ Resulting files in `./stacks/beetle_01/`:
 - `frame_0000.jpg` … `frame_0024.jpg` — downloaded source JPEGs
 - `stack.json` — capture manifest with timestamps, pulse offsets, and card RAW paths
 - `beetle_stacked.jpg` — final aligned, cropped, focus-stacked JPEG with EXIF preserved from the middle frame (`frame_0012.jpg`)
+- `beetle_stacked.provenance.json` — per-tile list of which input frames contributed and in what proportion to the merged output (see the [`merge`](#merge) section for the schema)
 
 > [!TIP]
 > **One-command alternative:** If you want to capture and merge in a single step using default merge settings (`--tile-size 512`, alignment + auto-crop enabled, output saved as `./stacks/beetle_01/stacked.jpg`), use `run`:
@@ -408,5 +440,18 @@ Resulting files in `./stacks/beetle_01/`:
 | `No cameras detected` / USB claim error | `gvfs-gphoto2-volume-monitor` claimed the camera, or wrong Pi Zero USB port (`PWR` vs `USB` OTG). | Re-run `sudo bash scripts/setup-pi-zero-2w.sh`, unplug/replug USB into the data OTG port, and check `gphoto2 --auto-detect`. |
 | `jog` / `capture` connects, but focus does not move | Lens physical switch is set to `MF`. | Flip the lens switch to **`AF`**. Canon `manualfocusdrive` requires AF mode on the lens barrel. |
 | `Frame N did not produce a JPEG file` | Camera is set to RAW-only and `--auto-format=false` was passed (or widget couldn't auto-switch). | Set camera image quality to **RAW + Large Fine JPEG** in the camera menu and keep `--auto-format=true`. |
+| `EntryPointNotFoundException: gp_result_as_string` | Historical bug: `gp_result_as_string` was declared in `libgphoto2_port`, but it lives in `libgphoto2`. | Fixed in build ≥ `0.1.0.2`. Redeploy with the current `publish-arm64.ps1`. |
+| `gp_camera_trigger_capture failed … -110: I/O in progress` on Canon EOS | `trigger_capture` collides with the Canon Live View bulk stream. | Fixed in the driver: shutter release now goes through `eosremoterelease=Press Full`/`Release Full`. If you still see `-110`, power-cycle the camera to clear any half-open session left by a previous crash. |
+| `gp_camera_capture_preview failed … -7: I/O problem` right after connect | Previous crash left Live View half-enabled, or the camera needs a beat after `eosviewfinder=1`. | The driver already settles 500 ms after toggling LV and retries the preview three times. If it still fails, power-cycle the camera. |
+| Capture hangs: `Timed out after 15000 ms waiting for camera capture file events` on frame 2+ | Canon dropped Live View after the first capture, so `manualfocusdrive` and the next release silently no-op. | Fixed by the orchestrator re-issuing `eosviewfinder=1` + `gp_camera_capture_preview` before every frame. If you still see it, rerun with `MACROSTACK_TRACE=1` and share the output — the trace prints every event type the wait loop sees, including whether Live View is streaming (`type=0` events) or dead (only `type=1` timeouts). |
+| Each frame takes 30-plus seconds in LV before the shutter fires | Older build was using `eosremoterelease=Immediate`, which runs an autofocus cycle; macro scenes rarely lock. | Fixed in build ≥ `0.1.0.4`: the driver prefers `Press Full`/`Release Full` (no AF). Confirm the running banner shows ≥ `0.1.0.4`. |
 | Out-of-memory on 512 MB Pi Zero 2W during `merge` | Running `./MacroStack.Cli` directly without GC heap limit, or huge tile size. | Always run via `./macrostack.sh` (`DOTNET_GCHeapHardLimit=0x11000000`) and try `--tile-size 256`. Ensure the 2 GB swapfile from `setup-pi-zero-2w.sh` is active (`swapon --show`). |
 | Frame dimensions mismatch error in `merge` | Mixing images of different resolutions or crops inside the input folder. | Ensure all JPEGs in `--input` have identical pixel dimensions (after EXIF orientation). |
+
+### Reporting a capture problem
+
+The startup banner tells us which build you're on and which commit to look at. When you file an issue please include:
+
+1. The full banner line (e.g. `MacroStack CLI v0.1.0.5 (6d2746334cba)`).
+2. The exact command you ran.
+3. The output of a rerun with `MACROSTACK_TRACE=1` prepended, so the trace of each event the wait loop received is captured.
