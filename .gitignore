@@ -1,0 +1,15 @@
+## .NET / Visual Studio / VS Code
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.Cache
+*.log
+TestResults/
+publish/
+
+## MacroStack runtime artifacts / sample stacks
+stacks/
+*.stackcache
+*.tmp

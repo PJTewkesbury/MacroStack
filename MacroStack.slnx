@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MacroStack.Camera/MacroStack.Camera.csproj" />
+    <Project Path="src/MacroStack.Cli/MacroStack.Cli.csproj" />
+    <Project Path="src/MacroStack.Imaging/MacroStack.Imaging.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MacroStack.Tests/MacroStack.Tests.csproj" />
+  </Folder>
+</Solution>
