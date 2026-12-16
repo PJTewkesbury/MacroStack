@@ -484,6 +484,7 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
             string? immediate = null;
             string? pressFull = null;
             string? releaseFull = null;
+            string? none = null;
 
             for (int i = 0; i < count; i++)
             {
@@ -497,13 +498,17 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
                 if (immediate is null && c.Equals("Immediate", StringComparison.OrdinalIgnoreCase)) immediate = c;
                 else if (pressFull is null && c.Contains("Press Full", StringComparison.OrdinalIgnoreCase)) pressFull = c;
                 else if (releaseFull is null && c.Contains("Release Full", StringComparison.OrdinalIgnoreCase)) releaseFull = c;
+                else if (none is null && c.Equals("None", StringComparison.OrdinalIgnoreCase)) none = c;
             }
 
             if (immediate is not null)
             {
                 SetWidgetTypedValue(widget, immediate);
                 int setRes = LibGPhoto2Native.gp_camera_set_single_config(_camera, "eosremoterelease", widget, _context);
-                return setRes >= LibGPhoto2Native.GpOk;
+                if (setRes < LibGPhoto2Native.GpOk) return false;
+
+                ResetEosRemoteRelease(none);
+                return true;
             }
 
             if (pressFull is not null && releaseFull is not null)
@@ -519,7 +524,10 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
 
                 SetWidgetTypedValue(widget, releaseFull);
                 int relRes = LibGPhoto2Native.gp_camera_set_single_config(_camera, "eosremoterelease", widget, _context);
-                return relRes >= LibGPhoto2Native.GpOk;
+                if (relRes < LibGPhoto2Native.GpOk) return false;
+
+                ResetEosRemoteRelease(none);
+                return true;
             }
 
             return false;
@@ -530,6 +538,25 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
             {
                 LibGPhoto2Native.gp_widget_free(widget);
             }
+        }
+    }
+
+    // Canon latches the eosremoterelease state after a fire; without parking it back
+    // to "None" the next release is a silent no-op, so we never get a FILE_ADDED event.
+    private void ResetEosRemoteRelease(string? noneChoice)
+    {
+        if (noneChoice is null) return;
+
+        int r = LibGPhoto2Native.gp_camera_get_single_config(_camera, "eosremoterelease", out nint w, _context);
+        if (r != LibGPhoto2Native.GpOk || w == nint.Zero) return;
+        try
+        {
+            SetWidgetTypedValue(w, noneChoice);
+            LibGPhoto2Native.gp_camera_set_single_config(_camera, "eosremoterelease", w, _context);
+        }
+        finally
+        {
+            LibGPhoto2Native.gp_widget_free(w);
         }
     }
 
