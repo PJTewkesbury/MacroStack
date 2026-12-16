@@ -323,11 +323,18 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
                         var fp = ReadCameraFilePath(eventData);
                         Trace($"  file added: {fp.FullCardPath}");
                         files.Add(fp);
+                        // Many Canon bodies (incl. 7D Mk II) never emit CAPTURE_COMPLETE;
+                        // once we have a file, short-circuit via a brief drain window to
+                        // catch a trailing RAW event rather than waiting out the full timeout.
+                        var drainDeadline = DateTime.UtcNow.AddMilliseconds(800);
+                        if (drainDeadline < deadline)
+                        {
+                            deadline = drainDeadline;
+                        }
                     }
                     else if (eventType == LibGPhoto2Native.GpEventCaptureComplete)
                     {
                         captureComplete = true;
-                        // Give Canon RAW+JPEG a brief 600ms drain window in case the second file event follows CaptureComplete
                         if (files.Count > 0)
                         {
                             var drainDeadline = DateTime.UtcNow.AddMilliseconds(600);

@@ -41,7 +41,15 @@ public sealed class CanonCameraAdapter
     /// Ensures Live View is active so Canon EOS accepts manualfocusdrive commands
     /// and holds the mirror up to minimize macro vibration.
     /// </summary>
-    public async Task EnableLiveViewAsync(CancellationToken cancellationToken = default)
+    public Task EnableLiveViewAsync(CancellationToken cancellationToken = default) =>
+        EnableLiveViewAsync(wakeWithPreview: true, cancellationToken);
+
+    /// <summary>
+    /// Re-arms Live View between frames. Canon EOS bodies (notably 7D Mk II) drop LV
+    /// after an eosremoterelease capture; without re-enabling it, the next release
+    /// silently no-ops and manualfocusdrive becomes a no-op too.
+    /// </summary>
+    public async Task EnableLiveViewAsync(bool wakeWithPreview, CancellationToken cancellationToken = default)
     {
         var lvWidget = await FindFirstWidgetAsync(LiveViewWidgetNames, cancellationToken).ConfigureAwait(false);
         bool toggledOn = false;
@@ -74,6 +82,11 @@ public sealed class CanonCameraAdapter
         if (toggledOn)
         {
             await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!wakeWithPreview)
+        {
+            return;
         }
 
         // Capturing one preview frame wakes the Canon EOS mirror/LV pipeline.

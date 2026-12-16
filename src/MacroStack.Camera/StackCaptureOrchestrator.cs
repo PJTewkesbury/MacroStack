@@ -100,20 +100,28 @@ public sealed class StackCaptureOrchestrator
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (i > 0 && options.PulsesPerFrame > 0)
+            if (i > 0)
             {
-                await _canon.StepFocusAsync(
-                    options.Direction,
-                    options.StepSize,
-                    options.PulsesPerFrame,
-                    options.InterPulseDelayMs,
-                    cancellationToken).ConfigureAwait(false);
+                // Canon EOS disables Live View after an eosremoterelease capture, which
+                // silently breaks the next shot's trigger AND the focus-drive between
+                // frames. Re-arm LV before each subsequent frame.
+                await _canon.EnableLiveViewAsync(wakeWithPreview: false, cancellationToken).ConfigureAwait(false);
 
-                cumulativePulses += options.PulsesPerFrame;
-
-                if (options.SettleDelayMs > 0)
+                if (options.PulsesPerFrame > 0)
                 {
-                    await Task.Delay(options.SettleDelayMs, cancellationToken).ConfigureAwait(false);
+                    await _canon.StepFocusAsync(
+                        options.Direction,
+                        options.StepSize,
+                        options.PulsesPerFrame,
+                        options.InterPulseDelayMs,
+                        cancellationToken).ConfigureAwait(false);
+
+                    cumulativePulses += options.PulsesPerFrame;
+
+                    if (options.SettleDelayMs > 0)
+                    {
+                        await Task.Delay(options.SettleDelayMs, cancellationToken).ConfigureAwait(false);
+                    }
                 }
             }
 
