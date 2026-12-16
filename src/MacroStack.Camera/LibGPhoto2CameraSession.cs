@@ -505,7 +505,6 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
             string? immediate = null;
             string? pressFull = null;
             string? releaseFull = null;
-            string? none = null;
 
             for (int i = 0; i < count; i++)
             {
@@ -519,7 +518,6 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
                 if (immediate is null && c.Equals("Immediate", StringComparison.OrdinalIgnoreCase)) immediate = c;
                 else if (pressFull is null && c.Contains("Press Full", StringComparison.OrdinalIgnoreCase)) pressFull = c;
                 else if (releaseFull is null && c.Contains("Release Full", StringComparison.OrdinalIgnoreCase)) releaseFull = c;
-                else if (none is null && c.Equals("None", StringComparison.OrdinalIgnoreCase)) none = c;
             }
 
             // Free the probe widget — every set below refetches a fresh one.
@@ -528,15 +526,7 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
 
             if (immediate is not null)
             {
-                // Reset the latch before firing — Canon treats repeat Immediate without a None
-                // in between as a no-op, which silently skips the shot.
-                if (none is not null)
-                {
-                    SetEosRemoteReleaseValue(none);
-                    Thread.Sleep(80);
-                }
-
-                Trace($"eosremoterelease=Immediate (reset={none is not null})");
+                Trace("eosremoterelease=Immediate");
                 int fireRes = SetEosRemoteReleaseValue(immediate);
                 if (fireRes == -110) // GP_ERROR_IO_IN_PROGRESS — brief retry
                 {
@@ -549,12 +539,6 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
 
             if (pressFull is not null && releaseFull is not null)
             {
-                if (none is not null)
-                {
-                    SetEosRemoteReleaseValue(none);
-                    Thread.Sleep(80);
-                }
-
                 Trace($"eosremoterelease={pressFull} then {releaseFull}");
                 int pressRes = SetEosRemoteReleaseValue(pressFull);
                 if (pressRes < LibGPhoto2Native.GpOk) return false;
