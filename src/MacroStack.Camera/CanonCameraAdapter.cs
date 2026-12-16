@@ -44,6 +44,7 @@ public sealed class CanonCameraAdapter
     public async Task EnableLiveViewAsync(CancellationToken cancellationToken = default)
     {
         var lvWidget = await FindFirstWidgetAsync(LiveViewWidgetNames, cancellationToken).ConfigureAwait(false);
+        bool toggledOn = false;
         if (lvWidget is not null)
         {
             if (lvWidget.Type == CameraWidgetType.Toggle)
@@ -51,6 +52,7 @@ public sealed class CanonCameraAdapter
                 if (lvWidget.IntValue != 1)
                 {
                     await _session.SetWidgetToggleAsync(lvWidget.Name, true, cancellationToken).ConfigureAwait(false);
+                    toggledOn = true;
                 }
             }
             else if (lvWidget.Choices.Count > 0)
@@ -59,15 +61,36 @@ public sealed class CanonCameraAdapter
                     c.Equals("1", StringComparison.OrdinalIgnoreCase) ||
                     c.Contains("on", StringComparison.OrdinalIgnoreCase) ||
                     c.Contains("pc", StringComparison.OrdinalIgnoreCase));
-                if (onChoice is not null)
+                if (onChoice is not null &&
+                    !string.Equals(lvWidget.StringValue, onChoice, StringComparison.OrdinalIgnoreCase))
                 {
                     await _session.SetWidgetValueAsync(lvWidget.Name, onChoice, cancellationToken).ConfigureAwait(false);
+                    toggledOn = true;
                 }
             }
         }
 
-        // Capturing one preview frame guarantees the Canon EOS mirror/LV pipeline is awake
-        _ = await _session.CaptureLiveViewPreviewAsync(cancellationToken).ConfigureAwait(false);
+        // Canon needs a beat after eosviewfinder=1 before the preview endpoint is ready.
+        if (toggledOn)
+        {
+            await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Capturing one preview frame wakes the Canon EOS mirror/LV pipeline.
+        // The first attempt right after toggling LV occasionally returns -7 (I/O problem);
+        // treat the wake-up as best-effort with a short retry.
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                _ = await _session.CaptureLiveViewPreviewAsync(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (GPhoto2Exception) when (attempt < 2)
+            {
+                await Task.Delay(400, cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>
