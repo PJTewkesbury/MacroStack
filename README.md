@@ -45,8 +45,13 @@ dotnet test
 ./MacroStack.Cli jog --direction far --size 1 --count 5
 
 # Capture 25 frames stepping Far 1 (keeping RAW on card, downloading JPEG)
-./MacroStack.Cli capture --frames 25 --direction far --size 1 --steps-per-frame 2 --out ./stacks/bug01
+./MacroStack.Cli capture --frames 25 --direction far --size 1 --steps-per-frame 2 --out-dir ./stacks/bug01
 
 # Merge an existing folder of JPEGs into a single stacked JPEG
 ./MacroStack.Cli merge --input ./stacks/bug01 --output ./stacks/bug01/stacked.jpg
 ```
+
+## Documentation
+
+- [CLI User Guide](docs/CLI_USER_GUIDE.md) — Complete reference for all commands, options, defaults, acceptable inputs, and an end-to-end setup, capture, and merge walkthrough.
+- [Phase 5 Web UI Notes](docs/PHASE5_WEBUI.md) — Design and integration notes for the upcoming Web UI.
