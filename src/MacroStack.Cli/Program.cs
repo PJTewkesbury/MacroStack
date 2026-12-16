@@ -177,6 +177,10 @@ app.AddCommand("merge", async (
     var progress = new Progress<string>(msg => Console.WriteLine(msg));
     FocusStackResult result = await engine.MergeAsync(jpegs, resolvedOut, options, progress, ctx.CancellationToken);
     Console.WriteLine($"Merged {result.InputFrameCount} frames -> {result.OutputPath} ({result.OutputWidth}x{result.OutputHeight})");
+    if (result.ProvenancePath is not null)
+    {
+        Console.WriteLine($"Tile provenance: {result.ProvenancePath}");
+    }
 });
 
 app.AddCommand("run", async (
