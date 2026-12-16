@@ -1,10 +1,42 @@
-﻿using Cocona;
+﻿using System.Reflection;
+using Cocona;
 using MacroStack.Camera;
 using MacroStack.Camera.Models;
 using MacroStack.Imaging.Stacking;
 
+PrintStartupBanner();
+
 var builder = CoconaLiteApp.CreateBuilder();
 var app = builder.Build();
+
+static void PrintStartupBanner()
+{
+    var asm = Assembly.GetEntryAssembly();
+    string name = "MacroStack CLI";
+    string version = "0.0.0";
+    string commit = "unknown";
+
+    if (asm is not null)
+    {
+        string informational = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? asm.GetName().Version?.ToString()
+            ?? version;
+        int plus = informational.IndexOf('+');
+        if (plus >= 0)
+        {
+            version = informational[..plus];
+            commit = informational[(plus + 1)..];
+        }
+        else
+        {
+            version = informational;
+        }
+
+        if (commit.Length > 12) commit = commit[..12];
+    }
+
+    Console.WriteLine($"{name} v{version} ({commit})");
+}
 
 app.AddCommand("detect", async (CoconaAppContext ctx) =>
 {
