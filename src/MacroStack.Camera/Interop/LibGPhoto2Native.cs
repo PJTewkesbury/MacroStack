@@ -116,7 +116,7 @@ internal static partial class LibGPhoto2Native
     [DllImport(LibGPhoto2Port, CallingConvention = CallingConvention.Cdecl)]
     public static extern int gp_port_info_list_get_info(nint list, int n, out nint info);
 
-    [DllImport(LibGPhoto2Port, CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LibGPhoto2, CallingConvention = CallingConvention.Cdecl)]
     public static extern nint gp_result_as_string(int result);
 
     // --- CameraList ---
