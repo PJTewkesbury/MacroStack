@@ -51,4 +51,14 @@ exec "`$SCRIPT_DIR/MacroStack.Cli" "`$@"
 
 Set-Content -Path (Join-Path $OutputDir "macrostack.sh") -Value $runnerSh -NoNewline
 Write-Host "Published to $OutputDir"
+
+# Commit and push the version bump so git history tracks what was built.
+& git -C $repoRoot add version.txt
+if ($LASTEXITCODE -ne 0) { throw "git add version.txt failed" }
+& git -C $repoRoot commit -m "Bump build to $newVersion"
+if ($LASTEXITCODE -ne 0) { throw "git commit of version bump failed" }
+& git -C $repoRoot push
+if ($LASTEXITCODE -ne 0) { throw "git push of version bump failed" }
+Write-Host "Committed and pushed version bump $newVersion"
+
 Write-Host "Copy folder to Pi Zero 2W and run: chmod +x MacroStack.Cli macrostack.sh && ./macrostack.sh detect"
