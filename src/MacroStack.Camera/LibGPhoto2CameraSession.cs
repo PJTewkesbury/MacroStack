@@ -524,19 +524,10 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
             LibGPhoto2Native.gp_widget_free(widget);
             widget = nint.Zero;
 
-            if (immediate is not null)
-            {
-                Trace("eosremoterelease=Immediate");
-                int fireRes = SetEosRemoteReleaseValue(immediate);
-                if (fireRes == -110) // GP_ERROR_IO_IN_PROGRESS — brief retry
-                {
-                    Trace("Immediate returned -110, retrying after 200ms");
-                    Thread.Sleep(200);
-                    fireRes = SetEosRemoteReleaseValue(immediate);
-                }
-                return fireRes >= LibGPhoto2Native.GpOk;
-            }
-
+            // Prefer Press Full + Release Full: these fire the shutter WITHOUT running
+            // autofocus, which is what focus-stacking needs (we're driving focus manually
+            // via manualfocusdrive). "Immediate" runs an AF cycle that can take tens of
+            // seconds or silently fail between frames in LV.
             if (pressFull is not null && releaseFull is not null)
             {
                 Trace($"eosremoterelease={pressFull} then {releaseFull}");
@@ -545,6 +536,19 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
 
                 int relRes = SetEosRemoteReleaseValue(releaseFull);
                 return relRes >= LibGPhoto2Native.GpOk;
+            }
+
+            if (immediate is not null)
+            {
+                Trace("eosremoterelease=Immediate (AF path)");
+                int fireRes = SetEosRemoteReleaseValue(immediate);
+                if (fireRes == -110) // GP_ERROR_IO_IN_PROGRESS — brief retry
+                {
+                    Trace("Immediate returned -110, retrying after 200ms");
+                    Thread.Sleep(200);
+                    fireRes = SetEosRemoteReleaseValue(immediate);
+                }
+                return fireRes >= LibGPhoto2Native.GpOk;
             }
 
             return false;

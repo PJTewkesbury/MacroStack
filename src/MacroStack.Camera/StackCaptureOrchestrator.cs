@@ -102,9 +102,9 @@ public sealed class StackCaptureOrchestrator
 
             if (i > 0)
             {
-                // Canon EOS disables Live View after an eosremoterelease capture, so
-                // manualfocusdrive would silently no-op. Re-wake LV (preview capture
-                // is what actually restarts the buffer stream) before the focus step.
+                // Canon EOS disables Live View after a capture, so manualfocusdrive
+                // would silently no-op without re-waking LV first. The preview capture
+                // is what actually restarts Canon's buffer stream.
                 await _canon.EnableLiveViewAsync(wakeWithPreview: true, cancellationToken).ConfigureAwait(false);
 
                 if (options.PulsesPerFrame > 0)
@@ -123,11 +123,6 @@ public sealed class StackCaptureOrchestrator
                         await Task.Delay(options.SettleDelayMs, cancellationToken).ConfigureAwait(false);
                     }
                 }
-
-                // The focus-drive itself tends to kill the LV buffer stream again on
-                // the 7D Mk II; kick a fresh preview right before the trigger so the
-                // shot actually fires.
-                await _canon.EnableLiveViewAsync(wakeWithPreview: true, cancellationToken).ConfigureAwait(false);
             }
 
             progress?.Report(new StackCaptureProgress(i, options.FrameCount,
