@@ -267,9 +267,15 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
             // Drain any stale queued events before triggering a new frame
             DrainPendingEvents();
 
-            LibGPhoto2Native.ThrowIfError(
-                LibGPhoto2Native.gp_camera_trigger_capture(_camera, _context),
-                "gp_camera_trigger_capture");
+            // Canon EOS: gp_camera_trigger_capture collides with the Live View bulk
+            // stream and returns GP_ERROR_IO_IN_PROGRESS (-110). The eosremoterelease
+            // widget is the Canon-native release path and plays nicely with Live View.
+            if (!TryTriggerEosRemoteRelease())
+            {
+                LibGPhoto2Native.ThrowIfError(
+                    LibGPhoto2Native.gp_camera_trigger_capture(_camera, _context),
+                    "gp_camera_trigger_capture");
+            }
 
             var files = new List<CameraFilePathInfo>();
             var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
@@ -460,6 +466,69 @@ public sealed class LibGPhoto2CameraSession : ICameraSession
             if (portList != nint.Zero)
             {
                 LibGPhoto2Native.gp_port_info_list_free(portList);
+            }
+        }
+    }
+
+    private bool TryTriggerEosRemoteRelease()
+    {
+        int res = LibGPhoto2Native.gp_camera_get_single_config(_camera, "eosremoterelease", out nint widget, _context);
+        if (res != LibGPhoto2Native.GpOk || widget == nint.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            int count = LibGPhoto2Native.gp_widget_count_choices(widget);
+            string? immediate = null;
+            string? pressFull = null;
+            string? releaseFull = null;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (LibGPhoto2Native.gp_widget_get_choice(widget, i, out nint cp) != LibGPhoto2Native.GpOk || cp == nint.Zero)
+                {
+                    continue;
+                }
+                string? c = Marshal.PtrToStringUTF8(cp);
+                if (string.IsNullOrEmpty(c)) continue;
+
+                if (immediate is null && c.Equals("Immediate", StringComparison.OrdinalIgnoreCase)) immediate = c;
+                else if (pressFull is null && c.Contains("Press Full", StringComparison.OrdinalIgnoreCase)) pressFull = c;
+                else if (releaseFull is null && c.Contains("Release Full", StringComparison.OrdinalIgnoreCase)) releaseFull = c;
+            }
+
+            if (immediate is not null)
+            {
+                SetWidgetTypedValue(widget, immediate);
+                int setRes = LibGPhoto2Native.gp_camera_set_single_config(_camera, "eosremoterelease", widget, _context);
+                return setRes >= LibGPhoto2Native.GpOk;
+            }
+
+            if (pressFull is not null && releaseFull is not null)
+            {
+                SetWidgetTypedValue(widget, pressFull);
+                int pressRes = LibGPhoto2Native.gp_camera_set_single_config(_camera, "eosremoterelease", widget, _context);
+                if (pressRes < LibGPhoto2Native.GpOk) return false;
+
+                LibGPhoto2Native.gp_widget_free(widget);
+                widget = nint.Zero;
+                int r2 = LibGPhoto2Native.gp_camera_get_single_config(_camera, "eosremoterelease", out widget, _context);
+                if (r2 != LibGPhoto2Native.GpOk || widget == nint.Zero) return false;
+
+                SetWidgetTypedValue(widget, releaseFull);
+                int relRes = LibGPhoto2Native.gp_camera_set_single_config(_camera, "eosremoterelease", widget, _context);
+                return relRes >= LibGPhoto2Native.GpOk;
+            }
+
+            return false;
+        }
+        finally
+        {
+            if (widget != nint.Zero)
+            {
+                LibGPhoto2Native.gp_widget_free(widget);
             }
         }
     }
